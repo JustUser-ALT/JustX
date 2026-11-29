@@ -1058,6 +1058,12 @@ local function isShotButtonInput(input)
 end
 
 local function onClickInputBegan(input, gameProcessed)
+    -- CoreGui inventory/backpack taps may not appear in PlayerGui hit-testing.
+    -- Respect Roblox UI processing before considering a world shot.
+    if gameProcessed then
+        return
+    end
+
     -- Never treat taps/clicks on inventory, menus, or other UI controls as shots.
     if isShotButtonInput(input) or isInputOverInterface(input) then
         return
