@@ -1111,7 +1111,6 @@ local function setSelectedShotTools(selection)
 
     if next(selectedShotTools) == nil then
         stopSharedShotButton()
-    setWalkShot(false)
         return
     end
 
@@ -2435,6 +2434,7 @@ end)
 
 JL:OnUnload(function()
     stopSharedShotButton()
+    setWalkShot(false)
     maxZoomEnabled = false
     LocalPlayer.CameraMaxZoomDistance = originalMaxZoom
     stopAutoFish()
