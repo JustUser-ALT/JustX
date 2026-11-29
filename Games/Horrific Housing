@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r15"
+local BUILD_REVISION = "HH-2026.11.29-r16"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -289,13 +289,12 @@ local function getPaintballParts()
     local tool = getSelectedTool("Paintball Gun")
     local handle = tool and tool:FindFirstChild("Handle")
     local muzzle = handle and handle:FindFirstChild("Muzzle")
-    local remote = tool and tool:FindFirstChild("onFire")
+    local remote = tool and tool:FindFirstChild("onFire", true)
     local stats = tool and tool:FindFirstChild("Stats")
     local range = stats and stats:FindFirstChild("Range")
     local rate = stats and stats:FindFirstChild("Rate")
 
-    if not tool or not muzzle or not muzzle:IsA("Attachment")
-        or not remote or not remote:IsA("RemoteEvent") then
+    if not tool or not muzzle or not muzzle:IsA("Attachment") then
         return nil
     end
 
@@ -588,8 +587,11 @@ end
 
 local function firePaintball()
     local tool, muzzle, remote, maxDistance, rate = getPaintballParts()
-    if not tool or not muzzle or not remote then
+    if not tool or not muzzle then
         return "EQUIP PAINTBALL GUN"
+    end
+    if not remote or not remote:IsA("RemoteEvent") then
+        return "PAINTBALL REMOTE MISSING"
     end
 
     local now = os.clock()
