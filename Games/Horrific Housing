@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r14"
+local BUILD_REVISION = "HH-2026.11.29-r15"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -448,7 +448,9 @@ local function updateShotBeam(target)
     if selectedShotTools["Freeze Ray"] then
         local _, freezeAttachment = getFreezeParts()
         attachment = freezeAttachment
-    elseif selectedShotTools["Paintball Gun"] then
+    end
+
+    if not attachment and selectedShotTools["Paintball Gun"] then
         local _, muzzle = getPaintballParts()
         attachment = muzzle
     end
@@ -1213,12 +1215,21 @@ local function setSelectedShotTools(selection)
 
             local tool, attachment, maxDistance, ignoreFrozen
             if selectedShotTools["Freeze Ray"] then
-                tool, attachment = getFreezeParts()
-                maxDistance = SHOT_CONFIG.FreezeMaxDistance
-                ignoreFrozen = true
-            else
-                tool, attachment, _, maxDistance = getPaintballParts()
-                ignoreFrozen = false
+                local freezeTool, freezeAttachment = getFreezeParts()
+                if freezeTool and freezeAttachment then
+                    tool, attachment = freezeTool, freezeAttachment
+                    maxDistance = SHOT_CONFIG.FreezeMaxDistance
+                    ignoreFrozen = true
+                end
+            end
+
+            if not tool and selectedShotTools["Paintball Gun"] then
+                local paintTool, muzzle, _, paintRange = getPaintballParts()
+                if paintTool and muzzle then
+                    tool, attachment = paintTool, muzzle
+                    maxDistance = paintRange
+                    ignoreFrozen = false
+                end
             end
 
             if not tool or not attachment then
