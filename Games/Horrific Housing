@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r12"
+local BUILD_REVISION = "HH-2026.11.29-r13"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -732,6 +732,7 @@ local GuiService = game:GetService("GuiService")
 local Workspace = game:GetService("Workspace")
 
 local walkShotEnabled = false
+local walkShotMouse = LocalPlayer:GetMouse()
 local walkShotConnections = {}
 local walkShotTouches = {}
 local walkShotSequence = 0
@@ -818,7 +819,7 @@ local function installWalkShotHooks()
     local ok = pcall(function()
         local oldIndex
         oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
-            if walkShotEnabled and self == LocalPlayer:GetMouse() and not checkcaller() then
+            if walkShotEnabled and self == walkShotMouse and not checkcaller() then
                 local pos = walkShotGetAimPosition()
                 if pos then
                     if key == "X" then return pos.X end
