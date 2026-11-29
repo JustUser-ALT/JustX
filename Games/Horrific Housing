@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.28-r11"
+local BUILD_REVISION = "HH-2026.11.29-r12"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -614,7 +614,7 @@ local function firePaintball()
     return "PAINTBALL REMOTE ERROR"
 end
 
-local function fireSnowball()
+local function fireSnowball(input)
     local tool, remote, origin, maxDistance, rate = getSnowballParts()
     if not tool or not remote or not origin then
         return "EQUIP SNOWBALL"
@@ -626,12 +626,33 @@ local function fireSnowball()
         return "SNOWBALL COOLDOWN"
     end
 
+    -- Prefer the shared player target when one is available. Otherwise throw
+    -- toward the actual mouse/touch position so Snowball still fires at the world.
     local target = getShotTarget(origin, tool, maxDistance, false, false)
-    if not target or not target.Part or not target.Part.Parent then
-        return "NO SNOWBALL TARGET"
+    local targetPosition
+
+    if target and target.Part and target.Part.Parent then
+        targetPosition = target.Hit and target.Hit.Position or target.Part.Position
+    else
+        local camera = workspace.CurrentCamera
+        if not camera then
+            return "NO SNOWBALL CAMERA"
+        end
+
+        local screenPosition
+        if input and input.Position then
+            screenPosition = Vector2.new(input.Position.X, input.Position.Y)
+        else
+            local viewport = camera.ViewportSize
+            screenPosition = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+        end
+
+        local unitRay = camera:ScreenPointToRay(screenPosition.X, screenPosition.Y)
+        local params = makeShotRayParams(tool)
+        local hit = workspace:Raycast(unitRay.Origin, unitRay.Direction * maxDistance, params)
+        targetPosition = hit and hit.Position or (origin + unitRay.Direction * maxDistance)
     end
 
-    local targetPosition = target.Hit and target.Hit.Position or target.Part.Position
     local direction = targetPosition - origin
     if direction.Magnitude <= 0 then
         return "INVALID SNOWBALL DIRECTION"
@@ -681,7 +702,7 @@ local function fireSelectedTools()
 end
 
 -- Click path: fires only the selected weapon(s) that are actually equipped.
-local function fireEquippedTools()
+local function fireEquippedTools(input)
     local results = {}
     if getSelectedTool("Freeze Ray") then
         table.insert(results, fireFreezeRay())
@@ -691,7 +712,7 @@ local function fireEquippedTools()
         table.insert(results, firePaintball())
     end
     if getSelectedTool("Snowball") then
-        table.insert(results, fireSnowball())
+        table.insert(results, fireSnowball(input))
     end
 
     showShotResults(results)
@@ -801,7 +822,7 @@ local function onClickInputBegan(input, gameProcessed)
 
     local inputType = input.UserInputType
     if inputType == Enum.UserInputType.MouseButton1 then
-        fireEquippedTools()
+        fireEquippedTools(input)
     elseif inputType == Enum.UserInputType.Touch then
         pendingTaps[input] = {
             Position = Vector2.new(input.Position.X, input.Position.Y),
@@ -819,7 +840,7 @@ local function onClickInputEnded(input)
 
     local moved = (Vector2.new(input.Position.X, input.Position.Y) - tap.Position).Magnitude
     if moved <= CLICK_CONFIG.TapMaxMovement and os.clock() - tap.Time <= CLICK_CONFIG.TapMaxDuration then
-        fireEquippedTools()
+        fireEquippedTools(input)
     end
 end
 
