@@ -727,6 +727,201 @@ local CLICK_CONFIG = {
     TapMaxDuration = 0.4 -- seconds, uncalibrated
 }
 
+-- Mobile Walk + Shot: distinguish the movement stick from the aiming touch.
+local GuiService = game:GetService("GuiService")
+local Workspace = game:GetService("Workspace")
+
+local walkShotEnabled = false
+local walkShotConnections = {}
+local walkShotTouches = {}
+local walkShotSequence = 0
+local walkShotLastAimPos, walkShotLastAimTime = nil, 0
+local walkShotHooksInstalled = false
+
+local WALK_SHOT_CONFIG = {
+    UseGameProcessedAsStick = true,
+    StickZoneWidthFraction = 0.45,
+    StickZoneTopFraction = 0.35,
+    AimMemorySeconds = 0.3,
+    RayLength = 2000
+}
+
+local function walkShotToVector2(input)
+    return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+local function walkShotIsInStickZone(pos)
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return false
+    end
+
+    local viewport = camera.ViewportSize
+    return pos.X < viewport.X * WALK_SHOT_CONFIG.StickZoneWidthFraction
+        and pos.Y > viewport.Y * WALK_SHOT_CONFIG.StickZoneTopFraction
+end
+
+local function walkShotGetAimPosition()
+    local newest, newestSequence = nil, -1
+
+    for _, touch in pairs(walkShotTouches) do
+        if not touch.Stick and touch.Sequence > newestSequence then
+            newest = touch
+            newestSequence = touch.Sequence
+        end
+    end
+
+    if newest then
+        return newest.Position
+    end
+
+    if walkShotLastAimPos
+        and os.clock() - walkShotLastAimTime <= WALK_SHOT_CONFIG.AimMemorySeconds then
+        return walkShotLastAimPos
+    end
+
+    return nil
+end
+
+local function walkShotCastFromScreen(pos)
+    local camera = Workspace.CurrentCamera
+    if not camera then
+        return nil
+    end
+
+    local ray = camera:ScreenPointToRay(pos.X, pos.Y)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = LocalPlayer.Character and {LocalPlayer.Character} or {}
+
+    local result = Workspace:Raycast(
+        ray.Origin,
+        ray.Direction * WALK_SHOT_CONFIG.RayLength,
+        params
+    )
+    local hitPosition = result and result.Position
+        or (ray.Origin + ray.Direction * WALK_SHOT_CONFIG.RayLength)
+
+    return CFrame.new(hitPosition), result and result.Instance or nil, ray
+end
+
+local function installWalkShotHooks()
+    if walkShotHooksInstalled then
+        return true
+    end
+
+    if type(hookmetamethod) ~= "function" or type(newcclosure) ~= "function"
+        or type(checkcaller) ~= "function" or type(getnamecallmethod) ~= "function" then
+        return false
+    end
+
+    local ok = pcall(function()
+        local oldIndex
+        oldIndex = hookmetamethod(game, "__index", newcclosure(function(self, key)
+            if walkShotEnabled and self == LocalPlayer:GetMouse() and not checkcaller() then
+                local pos = walkShotGetAimPosition()
+                if pos then
+                    if key == "X" then return pos.X end
+                    if key == "Y" then return pos.Y end
+
+                    if key == "Hit" or key == "Target" or key == "UnitRay" then
+                        local hit, target, ray = walkShotCastFromScreen(pos)
+                        if hit then
+                            if key == "Hit" then return hit end
+                            if key == "Target" then return target end
+                            return ray
+                        end
+                    end
+                end
+            end
+
+            return oldIndex(self, key)
+        end))
+
+        local oldNamecall
+        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            if walkShotEnabled and self == UserInputService
+                and not checkcaller()
+                and getnamecallmethod() == "GetMouseLocation" then
+                local pos = walkShotGetAimPosition()
+                if pos then
+                    return pos + GuiService:GetGuiInset()
+                end
+            end
+
+            return oldNamecall(self, ...)
+        end))
+    end)
+
+    walkShotHooksInstalled = ok
+    return ok
+end
+
+local function setWalkShot(enabled)
+    walkShotEnabled = enabled
+    table.clear(walkShotTouches)
+    walkShotLastAimPos, walkShotLastAimTime = nil, 0
+
+    for _, connection in ipairs(walkShotConnections) do
+        disconnect(connection)
+    end
+    table.clear(walkShotConnections)
+
+    if not enabled then
+        return
+    end
+
+    if not installWalkShotHooks() then
+        walkShotEnabled = false
+        warn("[Horrific Housing] Walk + Shot: executor hooks unavailable")
+        return
+    end
+
+    table.insert(walkShotConnections, UserInputService.TouchStarted:Connect(function(input, gameProcessed)
+        local pos = walkShotToVector2(input)
+        walkShotSequence += 1
+
+        local isStick = (WALK_SHOT_CONFIG.UseGameProcessedAsStick and gameProcessed)
+            or walkShotIsInStickZone(pos)
+
+        walkShotTouches[input] = {
+            Position = pos,
+            Stick = isStick,
+            Sequence = walkShotSequence
+        }
+
+        if not isStick then
+            walkShotLastAimPos, walkShotLastAimTime = pos, os.clock()
+        end
+    end))
+
+    table.insert(walkShotConnections, UserInputService.TouchMoved:Connect(function(input)
+        local touch = walkShotTouches[input]
+        if touch then
+            touch.Position = walkShotToVector2(input)
+            if not touch.Stick then
+                walkShotLastAimPos, walkShotLastAimTime = touch.Position, os.clock()
+            end
+        end
+    end))
+
+    table.insert(walkShotConnections, UserInputService.TouchEnded:Connect(function(input)
+        local touch = walkShotTouches[input]
+        if touch and not touch.Stick then
+            walkShotLastAimPos, walkShotLastAimTime = touch.Position, os.clock()
+        end
+        walkShotTouches[input] = nil
+    end))
+end
+
+Misc:Toggle({
+    Name = "Walk + Shot (Mobile)",
+    Tooltip = "Allows Walk + Shot on mobile",
+    Default = false,
+    Flag = "HH_WalkShotMobile",
+    Callback = setWalkShot
+})
+
 local suppressedTools = {}
 local clickConnections = {}
 local characterWatch
@@ -915,6 +1110,7 @@ local function setSelectedShotTools(selection)
 
     if next(selectedShotTools) == nil then
         stopSharedShotButton()
+    setWalkShot(false)
         return
     end
 
