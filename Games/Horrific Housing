@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r16"
+local BUILD_REVISION = "HH-2026.11.29-r17"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -1401,9 +1401,18 @@ local function activatePrompt(prompt, pumpkin)
         return false
     end
 
+    -- Sinister Pumpkin contents can rotate/disappear while a normal hold is running.
+    -- Use the executor's instant prompt activation when available.
+    if type(fireproximityprompt) == "function" then
+        local ok = pcall(fireproximityprompt, prompt, 0)
+        if ok then
+            return true
+        end
+    end
+
+    -- Fallback: begin and end in the same frame; never wait for HoldDuration.
     return pcall(function()
         prompt:InputHoldBegin()
-        task.wait(math.max(prompt.HoldDuration, 0.05))
         prompt:InputHoldEnd()
     end)
 end
