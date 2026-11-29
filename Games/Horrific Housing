@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r13"
+local BUILD_REVISION = "HH-2026.11.29-r14"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -295,12 +295,13 @@ local function getPaintballParts()
     local rate = stats and stats:FindFirstChild("Rate")
 
     if not tool or not muzzle or not muzzle:IsA("Attachment")
-        or not remote or not remote:IsA("RemoteEvent")
-        or not range or not rate then
+        or not remote or not remote:IsA("RemoteEvent") then
         return nil
     end
 
-    return tool, muzzle, remote, range.Value, rate.Value
+    return tool, muzzle, remote,
+        tonumber(range and range.Value) or 300,
+        tonumber(rate and rate.Value) or 0.75
 end
 
 local function getSnowballParts()
@@ -442,8 +443,18 @@ local function getShotTarget(origin, tool, maxDistance, ignoreFrozen, requireHit
 end
 
 local function updateShotBeam(target)
-    local _, attachment = getFreezeParts()
-    if not attachment or not target or not shotBeam or not shotHolder then
+    local attachment
+
+    if selectedShotTools["Freeze Ray"] then
+        local _, freezeAttachment = getFreezeParts()
+        attachment = freezeAttachment
+    elseif selectedShotTools["Paintball Gun"] then
+        local _, muzzle = getPaintballParts()
+        attachment = muzzle
+    end
+
+    if not attachment or not target or not target.Part or not target.Part.Parent
+        or not shotBeam or not shotHolder then
         if shotBeam then
             shotBeam.Enabled = false
         end
@@ -585,18 +596,29 @@ local function firePaintball()
         return "PAINTBALL COOLDOWN"
     end
 
-    local target = getShotTarget(muzzle.WorldPosition, tool, maxDistance, false, true)
-    if not target or not target.Part or not target.Part.Parent or not target.Hit then
+    local target = getShotTarget(muzzle.WorldPosition, tool, maxDistance, false, false)
+    if not target or not target.Part or not target.Part.Parent then
         return "NO PAINTBALL TARGET"
     end
 
     local origin = muzzle.WorldPosition
-    local offset = target.Hit.Position - origin
+    local hit = target.Hit
+    if not hit then
+        local offsetToTarget = target.Part.Position - origin
+        if offsetToTarget.Magnitude <= 0 then
+            return "INVALID PAINTBALL DIRECTION"
+        end
+        hit = workspace:Raycast(origin, offsetToTarget, makeShotRayParams(tool))
+    end
+
+    if not hit or not hit.Instance:IsDescendantOf(target.Player.Character) then
+        return "NO PAINTBALL HIT"
+    end
+
+    local offset = hit.Position - origin
     if offset.Magnitude <= 0 then
         return "INVALID PAINTBALL DIRECTION"
     end
-
-    local hit = target.Hit
     local fired = pcall(function()
         remote:FireServer(origin, offset.Unit, {
             Position = hit.Position,
@@ -994,6 +1016,28 @@ local function watchCharacter(character)
     end
 end
 
+local GuiService = game:GetService("GuiService")
+
+local function isInputOverInterface(input)
+    local position = input.Position
+    local ok, objects = pcall(function()
+        return GuiService:GetGuiObjectsAtPosition(position.X, position.Y)
+    end)
+
+    if not ok or type(objects) ~= "table" then
+        return false
+    end
+
+    for _, object in ipairs(objects) do
+        if object:IsA("GuiButton") or object:IsA("TextBox")
+            or object:IsA("ScrollingFrame") then
+            return true
+        end
+    end
+
+    return false
+end
+
 local function isShotButtonInput(input)
     if not shotButton or not shotButton.Parent then
         return false
@@ -1010,9 +1054,8 @@ local function isShotButtonInput(input)
 end
 
 local function onClickInputBegan(input, gameProcessed)
-    -- Roblox marks many world taps as processed on mobile. Only ignore our own
-    -- FIRE button here because its Activated signal already handles that press.
-    if isShotButtonInput(input) then
+    -- Never treat taps/clicks on inventory, menus, or other UI controls as shots.
+    if isShotButtonInput(input) or isInputOverInterface(input) then
         return
     end
 
@@ -1121,7 +1164,7 @@ local function setSelectedShotTools(selection)
     shotLabel = nil
     startClickInterception()
 
-    if selectedShotTools["Freeze Ray"] then
+    if selectedShotTools["Freeze Ray"] or selectedShotTools["Paintball Gun"] then
         if not shotHolder or not shotHolder.Parent then
             shotHolder = Instance.new("Part")
             shotHolder.Name = "HH_WeaponShotTarget"
@@ -1137,7 +1180,7 @@ local function setSelectedShotTools(selection)
             shotTargetAttachment.Parent = shotHolder
 
             shotBeam = Instance.new("Beam")
-            shotBeam.Name = "HH_FreezeRayBeam"
+            shotBeam.Name = "HH_AimBeam"
             shotBeam.Attachment1 = shotTargetAttachment
             shotBeam.Color = ColorSequence.new(SHOT_CONFIG.FreezeBeamColor)
             shotBeam.Width0 = 0.11
@@ -1159,7 +1202,7 @@ local function setSelectedShotTools(selection)
     disconnect(shotConnection)
     shotConnection = nil
 
-    if selectedShotTools["Freeze Ray"] then
+    if selectedShotTools["Freeze Ray"] or selectedShotTools["Paintball Gun"] then
         local elapsed = 0
         shotConnection = RunService.RenderStepped:Connect(function(dt)
             elapsed += dt
@@ -1168,19 +1211,24 @@ local function setSelectedShotTools(selection)
             end
             elapsed = 0
 
-            local tool, attachment = getFreezeParts()
+            local tool, attachment, maxDistance, ignoreFrozen
+            if selectedShotTools["Freeze Ray"] then
+                tool, attachment = getFreezeParts()
+                maxDistance = SHOT_CONFIG.FreezeMaxDistance
+                ignoreFrozen = true
+            else
+                tool, attachment, _, maxDistance = getPaintballParts()
+                ignoreFrozen = false
+            end
+
             if not tool or not attachment then
                 updateShotBeam(nil)
                 return
             end
 
-            local target = getShotTarget(
-                attachment.WorldPosition,
-                tool,
-                SHOT_CONFIG.FreezeMaxDistance,
-                true,
-                false
-            )
+            local origin = attachment:IsA("Attachment") and attachment.WorldPosition
+                or attachment.Position
+            local target = getShotTarget(origin, tool, maxDistance, ignoreFrozen, false)
             updateShotBeam(target)
         end)
     end
@@ -2126,21 +2174,26 @@ local function applyPlayerSelection(selection)
     local all = false
     local chosen = {}
 
-    for _, name in ipairs(selection) do
+    -- Accept both array-style and dictionary-style values from the dropdown/config.
+    for key, value in pairs(selection) do
+        local name
+        if type(key) == "number" then
+            name = value
+        elseif value == true then
+            name = key
+        end
+
         if name == "All" then
             all = true
-        else
+        elseif type(name) == "string" then
             chosen[name] = true
         end
     end
 
-    if all and next(chosen) == nil then
-        espAllPlayers = true
-        table.clear(espTargets)
-    else
-        espAllPlayers = false
-        table.clear(espTargets)
+    table.clear(espTargets)
+    espAllPlayers = all
 
+    if not espAllPlayers then
         for _, player in ipairs(Players:GetPlayers()) do
             if chosen[player.Name] then
                 espTargets[player.UserId] = true
@@ -2150,18 +2203,6 @@ local function applyPlayerSelection(selection)
 
     playerEspEnabled = espAllPlayers or next(espTargets) ~= nil
     updateAllESP()
-
-    if all and next(chosen) ~= nil and playerDropdown then
-        local names = {}
-
-        for _, player in ipairs(Players:GetPlayers()) do
-            if player ~= LocalPlayer and chosen[player.Name] then
-                table.insert(names, player.Name)
-            end
-        end
-
-        playerDropdown:Set(names)
-    end
 end
 
 playerDropdown = Visual:Dropdown({
