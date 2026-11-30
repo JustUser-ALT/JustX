@@ -744,8 +744,7 @@ local function fireEquippedTools(input)
     showShotResults(results)
 end
 
--- Click interception: the weapons' own click activation is switched off through
--- Tool.ManualActivationOnly, and our aimed shot is fired from the click instead.
+-- Click interception: weapon shots are fired from the world click/tap instead.
 local UserInputService = game:GetService("UserInputService")
 
 local CLICK_CONFIG = {
@@ -788,22 +787,43 @@ local function walkShotIsInStickZone(pos)
         and pos.Y > viewport.Y * WALK_SHOT_CONFIG.StickZoneTopFraction
 end
 
+local function walkShotIsOverInterface(pos)
+    if not pos then
+        return false
+    end
+
+    local ok, objects = pcall(function()
+        return GuiService:GetGuiObjectsAtPosition(pos.X, pos.Y)
+    end)
+
+    return ok and type(objects) == "table" and #objects > 0
+end
+
 local function walkShotGetAimPosition()
     local newest, newestSequence = nil, -1
+    local hasActiveTouch = false
 
     for _, touch in pairs(walkShotTouches) do
+        hasActiveTouch = true
         if not touch.Stick and touch.Sequence > newestSequence then
             newest = touch
             newestSequence = touch.Sequence
         end
     end
 
-    if newest then
-        return newest.Position
+    -- While a finger is interacting with a UI/joystick, never reuse an old
+    -- world-aim position. This prevents the global Mouse hooks from affecting
+    -- hotbar taps and other interface interactions.
+    if hasActiveTouch then
+        if newest and not walkShotIsOverInterface(newest.Position) then
+            return newest.Position
+        end
+        return nil
     end
 
     if walkShotLastAimPos
-        and os.clock() - walkShotLastAimTime <= WALK_SHOT_CONFIG.AimMemorySeconds then
+        and os.clock() - walkShotLastAimTime <= WALK_SHOT_CONFIG.AimMemorySeconds
+        and not walkShotIsOverInterface(walkShotLastAimPos) then
         return walkShotLastAimPos
     end
 
@@ -910,6 +930,7 @@ local function setWalkShot(enabled)
 
         local isStick = (WALK_SHOT_CONFIG.UseGameProcessedAsStick and gameProcessed)
             or walkShotIsInStickZone(pos)
+            or walkShotIsOverInterface(pos)
 
         walkShotTouches[input] = {
             Position = pos,
