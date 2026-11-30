@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.30-r20"
+local BUILD_REVISION = "HH-2026.11.30-r21"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -802,23 +802,28 @@ end
 local function walkShotGetAimPosition()
     local newest, newestSequence = nil, -1
     local hasActiveTouch = false
+    local hasInterfaceTouch = false
 
     for _, touch in pairs(walkShotTouches) do
         hasActiveTouch = true
-        if not touch.Stick and touch.Sequence > newestSequence then
+
+        -- One UI/joystick finger disables the global aim override for the
+        -- whole touch frame. Another finger may still be aiming at the world,
+        -- but Mouse hooks must not interfere with a simultaneous hotbar tap.
+        if touch.Stick or walkShotIsOverInterface(touch.Position) then
+            hasInterfaceTouch = true
+        elseif touch.Sequence > newestSequence then
             newest = touch
             newestSequence = touch.Sequence
         end
     end
 
-    -- While a finger is interacting with a UI/joystick, never reuse an old
-    -- world-aim position. This prevents the global Mouse hooks from affecting
-    -- hotbar taps and other interface interactions.
     if hasActiveTouch then
-        if newest and not walkShotIsOverInterface(newest.Position) then
-            return newest.Position
+        if hasInterfaceTouch then
+            return nil
         end
-        return nil
+
+        return newest and newest.Position or nil
     end
 
     if walkShotLastAimPos
