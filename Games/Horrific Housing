@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.30-r18"
+local BUILD_REVISION = "HH-2026.11.30-r19"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -964,14 +964,10 @@ local function isInputOverInterface(input)
         return false
     end
 
-    for _, object in ipairs(objects) do
-        if object:IsA("GuiButton") or object:IsA("TextBox")
-            or object:IsA("ScrollingFrame") then
-            return true
-        end
-    end
-
-    return false
+    -- CoreGui hotbar slots and custom inventory cells can be nested inside
+    -- plain Frames, so checking only buttons/textboxes misses some touch targets.
+    -- Any GuiObject under the pointer is UI, not a world-shot surface.
+    return #objects > 0
 end
 
 local function isShotButtonInput(input)
@@ -1018,6 +1014,12 @@ local function onClickInputEnded(input)
         return
     end
     pendingTaps[input] = nil
+
+    -- Re-check the release point too: a finger may begin on the world and
+    -- finish over a hotbar slot or another UI element.
+    if isInputOverInterface(input) or isShotButtonInput(input) then
+        return
+    end
 
     local moved = (Vector2.new(input.Position.X, input.Position.Y) - tap.Position).Magnitude
     if moved <= CLICK_CONFIG.TapMaxMovement and os.clock() - tap.Time <= CLICK_CONFIG.TapMaxDuration then
