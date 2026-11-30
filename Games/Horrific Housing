@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.29-r17"
+local BUILD_REVISION = "HH-2026.11.30-r18"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -949,76 +949,8 @@ Misc:Toggle({
     Callback = setWalkShot
 })
 
-local suppressedTools = {}
 local clickConnections = {}
-local characterWatch
 local pendingTaps = setmetatable({}, { __mode = "k" })
-
-local function suppressTool(tool)
-    if suppressedTools[tool] then
-        return
-    end
-
-    local record = { Original = tool.ManualActivationOnly }
-    suppressedTools[tool] = record
-    tool.ManualActivationOnly = true
-
-    record.Guard = tool:GetPropertyChangedSignal("ManualActivationOnly"):Connect(function()
-        if suppressedTools[tool] == record and not tool.ManualActivationOnly then
-            tool.ManualActivationOnly = true
-        end
-    end)
-end
-
-local function releaseTool(tool)
-    local record = suppressedTools[tool]
-    if not record then
-        return
-    end
-
-    suppressedTools[tool] = nil
-    disconnect(record.Guard)
-    pcall(function()
-        tool.ManualActivationOnly = record.Original
-    end)
-end
-
-local function onToolCandidate(instance)
-    if instance:IsA("Tool") and selectedShotTools[instance.Name] then
-        suppressTool(instance)
-    end
-end
-
-local function scanContainer(container)
-    if not container then
-        return
-    end
-
-    for _, child in ipairs(container:GetChildren()) do
-        onToolCandidate(child)
-    end
-end
-
-local function refreshActivationSuppression()
-    for tool in pairs(suppressedTools) do
-        if not selectedShotTools[tool.Name] or not tool.Parent then
-            releaseTool(tool)
-        end
-    end
-
-    scanContainer(LocalPlayer.Character)
-    scanContainer(LocalPlayer:FindFirstChildOfClass("Backpack"))
-end
-
-local function watchCharacter(character)
-    disconnect(characterWatch)
-    characterWatch = nil
-
-    if character then
-        characterWatch = character.ChildAdded:Connect(onToolCandidate)
-        scanContainer(character)
-    end
-end
 
 local GuiService = game:GetService("GuiService")
 
@@ -1097,12 +1029,7 @@ local function startClickInterception()
     if #clickConnections == 0 then
         table.insert(clickConnections, UserInputService.InputBegan:Connect(onClickInputBegan))
         table.insert(clickConnections, UserInputService.InputEnded:Connect(onClickInputEnded))
-        table.insert(clickConnections, LocalPlayer.DescendantAdded:Connect(onToolCandidate))
-        table.insert(clickConnections, LocalPlayer.CharacterAdded:Connect(watchCharacter))
-        watchCharacter(LocalPlayer.Character)
     end
-
-    refreshActivationSuppression()
 end
 
 local function stopClickInterception()
@@ -1110,14 +1037,7 @@ local function stopClickInterception()
         disconnect(connection)
     end
     table.clear(clickConnections)
-
-    disconnect(characterWatch)
-    characterWatch = nil
     table.clear(pendingTaps)
-
-    for tool in pairs(suppressedTools) do
-        releaseTool(tool)
-    end
 end
 
 local function stopSharedShotButton()
