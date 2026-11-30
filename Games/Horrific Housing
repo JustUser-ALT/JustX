@@ -1,4 +1,4 @@
-local BUILD_REVISION = "HH-2026.11.30-r21"
+local BUILD_REVISION = "HH-2026.11.30-r22"
 warn("[Horrific Housing] Loaded build: " .. BUILD_REVISION)
 
 local Players = game:GetService("Players")
@@ -807,14 +807,18 @@ local function walkShotGetAimPosition()
     for _, touch in pairs(walkShotTouches) do
         hasActiveTouch = true
 
-        -- One UI/joystick finger disables the global aim override for the
-        -- whole touch frame. Another finger may still be aiming at the world,
-        -- but Mouse hooks must not interfere with a simultaneous hotbar tap.
-        if touch.Stick or walkShotIsOverInterface(touch.Position) then
-            hasInterfaceTouch = true
-        elseif touch.Sequence > newestSequence then
-            newest = touch
-            newestSequence = touch.Sequence
+        -- The movement-stick touch is intentionally ignored, not treated as
+        -- an interface tap: a second finger can still aim and shoot at its
+        -- own screen position while the joystick remains held.
+        if not touch.Stick then
+            if walkShotIsOverInterface(touch.Position) then
+                -- A real UI touch (for example, a hotbar slot) must suspend
+                -- the global aim override so Roblox can process that tap.
+                hasInterfaceTouch = true
+            elseif touch.Sequence > newestSequence then
+                newest = touch
+                newestSequence = touch.Sequence
+            end
         end
     end
 
